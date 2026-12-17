@@ -37,6 +37,12 @@ for f in *.js *.map; do
   sed -i "s#${DASH}#${NEW}#g" "$f"
 done
 
+# Vite manifest (ใช้ตอน Rails render หน้า dashboard)
+MANIFEST="../.vite/manifest.json"
+if [ -f "$MANIFEST" ]; then
+  sed -i "s#${DASH}#${NEW}#g" "$MANIFEST"
+fi
+
 for f in *.js *.map; do
   [ -f "$f" ] || continue
   if grep -qF "$DASH" "$f"; then
@@ -44,5 +50,10 @@ for f in *.js *.map; do
     exit 1
   fi
 done
+
+if [ -f "$MANIFEST" ] && grep -qF "$DASH" "$MANIFEST"; then
+  echo "patch_vite_assets: stale reference to $DASH in $MANIFEST"
+  exit 1
+fi
 
 echo "patch_vite_assets: patched $NEW"
