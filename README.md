@@ -22,6 +22,8 @@ hook into classes that Chatwoot may refactor.
 | `app/services/facebook_ad_referral.rb` | Store referral data on the conversation, add the `facebook-ads` label and post a private note. |
 | `app/services/facebook_ad_photo.rb` | Download the ad image before the signed Facebook URL expires and attach it to the note. |
 | `scripts/fb-contact-name-sync.rb` | Backfill contact names for existing conversations (run from cron). |
+| `config/initializers/line_multi_attachment_patch.rb` | Split LINE pushes into batches of at most 5 message objects so several images can be sent at once. |
+| `scripts/patch_vite_assets.sh` | Patch the prebuilt dashboard bundle so LINE and Facebook inboxes allow selecting multiple files. |
 
 ## 1. Contact names instead of `John Doe`
 
@@ -118,6 +120,27 @@ subscribed fields.
 - Only Click-to-Messenger ads and m.me links with `ref` produce referrals.
 - No extra permission or App Review is needed.
 
+## 4. Sending several images at once
+
+**Problem.** The reply box only allows multi-file selection for Email, Web
+Widget, API, WhatsApp and Telegram inboxes (`enableMultipleFileUpload` in
+`ReplyBox.vue`), so LINE and Facebook users have to attach images one by one.
+
+**Solution.**
+
+1. `scripts/patch_vite_assets.sh` patches the prebuilt bundle
+   (`/app/public/vite/assets/dashboard-*.js`) to include `isALineChannel` and
+   `isAFacebookInbox`, then renames it to `dashboard-multiupload-patch.js`
+   because assets are cached for a year, and updates every reference.
+2. `config/initializers/line_multi_attachment_patch.rb` splits the LINE push
+   into batches of at most 5 message objects (the LINE API limit) and drops
+   attachments LINE does not support instead of sending `nil` entries.
+
+**Limits.** Chatwoot allows up to 15 files per message. LINE accepts only
+images and videos; Messenger shows several attachments as consecutive
+messages. If a Chatwoot upgrade changes the bundle structure, the build fails
+loudly in `patch_vite_assets.sh` instead of silently skipping the patch.
+
 ## Deployment
 
 Copy the files into the Chatwoot image on top of the pinned upstream version:
@@ -127,6 +150,9 @@ FROM chatwoot/chatwoot:v4.20.3
 COPY config/initializers/facebook_*.rb /app/config/initializers/
 COPY app/services/facebook_*.rb /app/app/services/
 COPY app/jobs/webhooks/facebook_ad_referral_job.rb /app/app/jobs/webhooks/
+COPY config/initializers/line_multi_attachment_patch.rb /app/config/initializers/
+COPY scripts/patch_vite_assets.sh /tmp/patch_vite_assets.sh
+RUN sh /tmp/patch_vite_assets.sh && rm /tmp/patch_vite_assets.sh
 ```
 
 Then rebuild and restart the web and worker containers:
